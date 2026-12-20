@@ -1096,6 +1096,11 @@ impl Default for ghostty_action_config_change_s {
 pub struct ghostty_action_reload_config_s {
     pub soft: bool,
 }
+pub const GHOSTTY_ACTION_WINDOW_THEME_CONFIG: ghostty_action_window_theme_e = 0;
+pub const GHOSTTY_ACTION_WINDOW_THEME_SYSTEM: ghostty_action_window_theme_e = 1;
+pub const GHOSTTY_ACTION_WINDOW_THEME_LIGHT: ghostty_action_window_theme_e = 2;
+pub const GHOSTTY_ACTION_WINDOW_THEME_DARK: ghostty_action_window_theme_e = 3;
+pub type ghostty_action_window_theme_e = ::std::os::raw::c_uint;
 pub const GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN: ghostty_action_open_url_kind_e = 0;
 pub const GHOSTTY_ACTION_OPEN_URL_KIND_TEXT: ghostty_action_open_url_kind_e = 1;
 pub const GHOSTTY_ACTION_OPEN_URL_KIND_HTML: ghostty_action_open_url_kind_e = 2;
@@ -1255,6 +1260,7 @@ pub const GHOSTTY_ACTION_READONLY: ghostty_action_tag_e = 66;
 pub const GHOSTTY_ACTION_COPY_TITLE_TO_CLIPBOARD: ghostty_action_tag_e = 67;
 pub const GHOSTTY_ACTION_MOVE_TAB_TO_NEW_WINDOW: ghostty_action_tag_e = 68;
 pub const GHOSTTY_ACTION_RESIZE_WINDOW: ghostty_action_tag_e = 69;
+pub const GHOSTTY_ACTION_SET_WINDOW_THEME: ghostty_action_tag_e = 70;
 pub type ghostty_action_tag_e = ::std::os::raw::c_uint;
 #[repr(C)]
 #[derive(Copy, Clone)]
@@ -1300,6 +1306,7 @@ pub union ghostty_action_u {
     pub search_selected: ghostty_action_search_selected_s,
     pub readonly: ghostty_action_readonly_e,
     pub open_config: ghostty_action_open_config_e,
+    pub set_window_theme: ghostty_action_window_theme_e,
 }
 impl Default for ghostty_action_u {
     fn default() -> Self {

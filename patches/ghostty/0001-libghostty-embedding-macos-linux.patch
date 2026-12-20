@@ -1,8 +1,8 @@
 diff --git a/build.zig b/build.zig
-index 85a91fb..0410c48 100644
+index c55effced..6d4b80a0a 100644
 --- a/build.zig
 +++ b/build.zig
-@@ -223,6 +223,14 @@ pub fn build(b: *std.Build) !void {
+@@ -293,6 +293,14 @@ pub fn build(b: *std.Build) !void {
          const lib_shared = try buildpkg.GhosttyLib.initShared(b, &deps);
          const lib_static = try buildpkg.GhosttyLib.initStatic(b, &deps);
  
@@ -11,17 +11,17 @@ index 85a91fb..0410c48 100644
 +        if (config.emit_embed_lib) {
 +            lib_shared.installHeader();
 +            lib_static.install("libghostty.a");
-+            resources.install();
++            resources.?.install();
 +        }
 +
          // We shouldn't have this guard but we don't currently
          // build on macOS this way ironically so we need to fix that.
          if (!config.target.result.os.tag.isDarwin()) {
 diff --git a/include/ghostty.h b/include/ghostty.h
-index 9a12b9c..7a60045 100644
+index 439195c75..0d21302f3 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
-@@ -70,6 +70,7 @@ typedef enum {
+@@ -86,6 +86,7 @@ typedef enum {
    GHOSTTY_PLATFORM_INVALID,
    GHOSTTY_PLATFORM_MACOS,
    GHOSTTY_PLATFORM_IOS,
@@ -29,7 +29,7 @@ index 9a12b9c..7a60045 100644
  } ghostty_platform_e;
  
  typedef enum {
-@@ -520,6 +521,29 @@ typedef struct {
+@@ -536,6 +537,29 @@ typedef struct {
    ghostty_surface_context_e context;
  } ghostty_surface_config_s;
  
@@ -45,7 +45,7 @@ index 9a12b9c..7a60045 100644
 +  uint32_t height;
 +  bool flip_y;  // rows are bottom-up
 +  bool premultiplied;
-+  const uint8_t* pixels;  // GHOSTTY_FRAME_MEMORY: BGRA8 (premultiplied)
++  const uint8_t* GHOSTTY_NULLABLE pixels;  // GHOSTTY_FRAME_MEMORY: BGRA8 (premultiplied)
 +  size_t stride;
 +  uint32_t fourcc;  // GHOSTTY_FRAME_DMABUF: top-down DRM_FORMAT_ARGB8888
 +  uint64_t modifier;
@@ -53,28 +53,28 @@ index 9a12b9c..7a60045 100644
 +  int32_t fds[4];
 +  uint32_t offsets[4];
 +  uint32_t strides[4];
-+  void* handle;  // pass to ghostty_frame_free
++  void* GHOSTTY_NULLABLE handle;  // pass to ghostty_frame_free
 +} ghostty_frame_s;
 +
  typedef struct {
    uint16_t columns;
    uint16_t rows;
-@@ -1241,6 +1265,13 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+@@ -1267,6 +1291,13 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
                                                ghostty_text_s*);
  GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
  
 +// Linux embedders: pull rendered frames (on GHOSTTY_ACTION_RENDER).
 +GHOSTTY_API bool ghostty_surface_take_frame(ghostty_surface_t, ghostty_frame_s*);
-+GHOSTTY_API void ghostty_frame_free(void*);
++GHOSTTY_API void ghostty_frame_free(void* GHOSTTY_NULLABLE);
 +GHOSTTY_API void ghostty_surface_set_gpu_frames(ghostty_surface_t, bool);
-+GHOSTTY_API void ghostty_set_render_device(const char*);
-+GHOSTTY_API void ghostty_set_present_modifiers(const uint64_t*, size_t);
++GHOSTTY_API void ghostty_set_render_device(const char* GHOSTTY_NULLABLE);
++GHOSTTY_API void ghostty_set_present_modifiers(const uint64_t* GHOSTTY_NULLABLE, size_t);
 +
  #ifdef __APPLE__
  GHOSTTY_API void ghostty_surface_set_display_id(ghostty_surface_t, uint32_t);
- GHOSTTY_API void* ghostty_surface_quicklook_font(ghostty_surface_t);
+ GHOSTTY_API void* GHOSTTY_NULLABLE ghostty_surface_quicklook_font(ghostty_surface_t);
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 697f0a7..2fbe114 100644
+index 75fb7c87b..a75e69fd4 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
 @@ -382,6 +382,10 @@ pub const App = struct {
@@ -114,7 +114,7 @@ index 697f0a7..2fbe114 100644
 +    if (@hasDecl(renderer.Device, "displayForDrmNode")) null else {};
 +
 +pub const FrameC = extern struct {
-+    /// 0 = CPU memory (RGBA8), 1 = DMA-BUF.
++    /// 0 = CPU memory (BGRA8), 1 = DMA-BUF.
 +    kind: c_int = 0,
 +    width: u32 = 0,
 +    height: u32 = 0,
@@ -136,7 +136,7 @@ index 697f0a7..2fbe114 100644
  };
  
  pub const EnvVar = extern struct {
-@@ -569,7 +607,8 @@ pub const Surface = struct {
+@@ -706,7 +744,8 @@ pub const Surface = struct {
              const cmd = std.mem.sliceTo(c_command, 0);
              if (cmd.len > 0) {
                  config.command = .{ .shell = cmd };
@@ -146,7 +146,7 @@ index 697f0a7..2fbe114 100644
              }
          }
  
-@@ -1253,6 +1292,18 @@ pub const Surface = struct {
+@@ -1390,6 +1429,18 @@ pub const Surface = struct {
      pub fn renderDeviceOptions(self: *const Surface) !renderer.Device.Options {
          // The Metal renderer currently does not have any options
          _ = self;
@@ -165,7 +165,7 @@ index 697f0a7..2fbe114 100644
          return .{};
      }
  };
-@@ -1700,6 +1751,95 @@ pub const CAPI = struct {
+@@ -1837,6 +1888,95 @@ pub const CAPI = struct {
          }
      }
  
@@ -183,7 +183,9 @@ index 697f0a7..2fbe114 100644
 +        };
 +        box.* = frame;
 +
-+        var c: FrameC = .{ .handle = box, .flip_y = !renderer.Renderer.custom_shader_y_is_down };
++        // Both CPU readback (`readPixelsAlloc`) and DMA-BUF export produce
++        // top-down rows, so `flip_y` is always false.
++        var c: FrameC = .{ .handle = box, .flip_y = false };
 +        switch (frame) {
 +            .memory => |m| {
 +                c.kind = 0;
@@ -195,8 +197,6 @@ index 697f0a7..2fbe114 100644
 +            },
 +            .dmabuf => |d| {
 +                c.kind = 1;
-+                // The export pass already flipped it (top-down ARGB8888).
-+                c.flip_y = false;
 +                c.width = d.width;
 +                c.height = d.height;
 +                c.fourcc = d.fourcc;
@@ -262,10 +262,10 @@ index 697f0a7..2fbe114 100644
      export fn ghostty_app_new(
          opts: *const apprt.runtime.App.Options,
 diff --git a/src/build/Config.zig b/src/build/Config.zig
-index 2415729..d7b5a88 100644
+index 7011ca2af..ab65e89d1 100644
 --- a/src/build/Config.zig
 +++ b/src/build/Config.zig
-@@ -67,6 +67,13 @@ emit_xcframework: bool = false,
+@@ -71,6 +71,13 @@ emit_xcframework: bool = false,
  emit_webdata: bool = false,
  emit_unicode_table_gen: bool = false,
  
@@ -279,7 +279,7 @@ index 2415729..d7b5a88 100644
  /// Feature gates for libghostty-vt artifacts (-Dvt-features). The full
  /// Ghostty application ignores this and always enables everything.
  vt_features: TerminalBuildOptions.Features = .{},
-@@ -581,6 +588,18 @@ pub fn init(b: *std.Build, appVersion: []const u8, libVersion: []const u8) !Conf
+@@ -645,6 +652,18 @@ pub fn init(b: *std.Build, versions: Versions) !Config {
                  !config.emit_helpgen);
      };
  
@@ -299,10 +299,10 @@ index 2415729..d7b5a88 100644
          bool,
          "emit-macos-app",
 diff --git a/src/build/SharedDeps.zig b/src/build/SharedDeps.zig
-index 8f4e239..abd9a4d 100644
+index 689e1dde9..81a1c4679 100644
 --- a/src/build/SharedDeps.zig
 +++ b/src/build/SharedDeps.zig
-@@ -500,11 +500,18 @@ pub fn add(
+@@ -508,11 +508,18 @@ pub fn add(
      if (step.rootModuleTarget().os.tag.isDarwin()) {
          try @import("apple_sdk").addPaths(b, step);
  
@@ -326,7 +326,7 @@ index 8f4e239..abd9a4d 100644
      }
  
      // Other dependencies, mostly pure Zig
-@@ -653,6 +660,19 @@ pub fn add(
+@@ -661,6 +668,19 @@ pub fn add(
          }
      }
  
@@ -347,7 +347,7 @@ index 8f4e239..abd9a4d 100644
      if (step.kind != .lib) {
          // We always statically compile glad
 diff --git a/src/renderer/Metal.zig b/src/renderer/Metal.zig
-index 581b0ce..80d15bd 100644
+index b4b319bdd..21d8c0afe 100644
 --- a/src/renderer/Metal.zig
 +++ b/src/renderer/Metal.zig
 @@ -82,6 +82,8 @@ pub fn init(
@@ -360,7 +360,7 @@ index 581b0ce..80d15bd 100644
          },
  
 diff --git a/src/renderer/OpenGL.zig b/src/renderer/OpenGL.zig
-index 0abf318..edfbe58 100644
+index 6691751c0..b1f380783 100644
 --- a/src/renderer/OpenGL.zig
 +++ b/src/renderer/OpenGL.zig
 @@ -49,6 +49,10 @@ device: *const Device,
@@ -393,8 +393,8 @@ index 0abf318..edfbe58 100644
      if (presentation_health == .healthy) {
 -        if (target.exportDmabuf(self.device.display, self.egl_context)) |dmabuf| {
 +        // ghostdrop: embedders hand the buffer straight to the display
-+        // server (X11 DRI3/Present, Wayland linux-dmabuf), which can't flip
-+        // or swizzle like GTK's scene graph does: export top-down ARGB8888.
++        // server (X11 DRI3/Present, Wayland linux-dmabuf), which can't
++        // swizzle RGBA -> ARGB8888 like GTK's scene graph does.
 +        const pass: ?*const ExportPass = if (comptime apprt.runtime == apprt.embedded) pass: {
 +            if (self.export_pass == null) self.export_pass = ExportPass.init() catch |err| {
 +                log.warn("export pass unavailable err={}", .{err});
@@ -404,9 +404,9 @@ index 0abf318..edfbe58 100644
 +        } else null;
 +        if (target.exportDmabuf(self.device.display, self.egl_context, pass)) |dmabuf| {
              return .{ .dmabuf = dmabuf };
-         } else |_| {
-             log.warn("failed to export DMABUF, falling back to CPU presentation", .{});
-@@ -297,6 +312,51 @@ pub fn present(
+         } else |err| {
+             log.warn(
+@@ -300,6 +315,51 @@ pub fn present(
      } };
  }
  
@@ -459,7 +459,7 @@ index 0abf318..edfbe58 100644
  pub const ExportedFrame = union(enum) {
      dmabuf: Dmabuf,
 diff --git a/src/renderer/metal/shaders.zig b/src/renderer/metal/shaders.zig
-index b14068f..9f47061 100644
+index b14068f96..9f470614a 100644
 --- a/src/renderer/metal/shaders.zig
 +++ b/src/renderer/metal/shaders.zig
 @@ -333,11 +333,63 @@ pub const BgImage = extern struct {
@@ -528,7 +528,7 @@ index b14068f..9f47061 100644
          macos.dispatch.Data.DESTRUCTOR_DEFAULT,
      );
 diff --git a/src/renderer/opengl/Device.zig b/src/renderer/opengl/Device.zig
-index c3ad1b1..e9f566f 100644
+index c3ad1b174..e9f566fc9 100644
 --- a/src/renderer/opengl/Device.zig
 +++ b/src/renderer/opengl/Device.zig
 @@ -99,6 +99,55 @@ fn logUnsupportedPlatform() void {
@@ -588,7 +588,7 @@ index c3ad1b1..e9f566f 100644
      // Do not destroy the EGL display as it is externally managed.
      alloc.destroy(self);
 diff --git a/src/renderer/opengl/Target.zig b/src/renderer/opengl/Target.zig
-index 70bf6b3..f6a0a2d 100644
+index 512f8bbe5..8faf1c5f2 100644
 --- a/src/renderer/opengl/Target.zig
 +++ b/src/renderer/opengl/Target.zig
 @@ -24,6 +24,8 @@ const Allocator = std.mem.Allocator;
@@ -650,16 +650,16 @@ index 70bf6b3..f6a0a2d 100644
              0,
              .rgba,
              @intCast(opts.width),
-@@ -135,48 +157,118 @@ pub fn init(opts: Options) !Self {
+@@ -135,7 +157,69 @@ pub fn init(opts: Options) !Self {
          .export_texture = export_texture,
          .width = opts.width,
          .height = opts.height,
 +        .gbm_buffer = gbm_buffer,
 +        .gbm_image = gbm_image,
 +        .gbm_display = opts.gbm_display,
-     };
- }
- 
++    };
++}
++
 +const GbmImport = struct { buffer: gbm.Buffer, image: *egl.Image };
 +
 +/// Allocate a GBM buffer and make it the storage of the bound 2D texture.
@@ -700,7 +700,7 @@ index 70bf6b3..f6a0a2d 100644
 +        log.warn("eglCreateImage(dma-buf, modifier={x}) failed", .{buffer.modifier});
 +        buffer.destroy();
 +        return null;
-+    };
+     };
 +    const image: *egl.Image = @ptrCast(raw);
 +    const TargetTexture = *const fn (gl.c.GLenum, ?*anyopaque) callconv(.c) void;
 +    const proc = c.eglGetProcAddress("glEGLImageTargetTexture2DOES") orelse {
@@ -717,10 +717,10 @@ index 70bf6b3..f6a0a2d 100644
 +        return null;
 +    };
 +    return .{ .buffer = buffer, .image = image };
-+}
-+
+ }
+ 
  pub fn deinit(self: *Self) void {
-     self.framebuffer.destroy();
+@@ -143,14 +227,48 @@ pub fn deinit(self: *Self) void {
      self.texture.destroy();
      self.export_framebuffer.destroy();
      self.export_texture.destroy();
@@ -737,37 +737,11 @@ index 70bf6b3..f6a0a2d 100644
 +    /// ghostdrop: when set, export top-down ARGB8888 (see OpenGL.ExportPass).
 +    pass: ?*const OpenGL.ExportPass,
  ) !Dmabuf {
--    // We disable GL_FRAMEBUFFER_SRGB while doing this blit, otherwise
--    // the values may be linearized as they're copied, but even though
--    // the draw framebuffer has a linear internal format, the values in
--    // it should be sRGB, not linear!
--    try gl.disable(gl.c.GL_FRAMEBUFFER_SRGB);
--    defer gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch |err| {
--        log.err("Error re-enabling GL_FRAMEBUFFER_SRGB, err={}", .{err});
--    };
--
--    const read_bind = try self.framebuffer.bind(.read);
--    defer read_bind.unbind();
--
--    const draw_bind = try self.export_framebuffer.bind(.draw);
--    defer draw_bind.unbind();
--
--    try gl.blitFramebuffer(
--        0,
--        0,
--        @intCast(self.width),
--        @intCast(self.height),
--        0,
--        0,
--        @intCast(self.width),
--        @intCast(self.height),
--        .{ .color_buffer_bit = true },
--        .nearest,
--    );
+-    try self.blitToExport();
 +    if (pass != null and self.gbm_buffer != null) {
 +        // GBM-backed: the driver maps ARGB8888 channels, so a raw blit with
 +        // the rows reversed is all it takes (sRGB bytes copied verbatim).
-+        try self.blitToExport(true);
++        try self.blitToExport();
 +        // Consumers in other processes get no implicit sync on NVIDIA.
 +        gl.finish();
 +        if (self.gbm_buffer) |b| {
@@ -791,12 +765,12 @@ index 70bf6b3..f6a0a2d 100644
 +    if (pass) |p| {
 +        try self.runExportPass(p);
 +    } else {
-+        try self.blitToExport(false);
++        try self.blitToExport();
 +    }
  
      const image: *egl.Image = try .create(
          display,
-@@ -207,13 +299,104 @@ pub fn exportDmabuf(
+@@ -181,13 +299,15 @@ pub fn exportDmabuf(
          .height = @intCast(self.height),
          // bitCast instead of intCast since the numerical value of fourccs
          // is rather meaningless, and we only care about the bit pattern
@@ -810,40 +784,13 @@ index 70bf6b3..f6a0a2d 100644
  
 +const DRM_FORMAT_ARGB8888: u32 = 0x34325241; // 'AR24'
 +
-+/// Copy the render texture into the export texture verbatim, optionally
-+/// with the rows reversed (top-down for direct presentation).
-+fn blitToExport(self: *const Self, flip: bool) !void {
-+    // We disable GL_FRAMEBUFFER_SRGB while doing this blit, otherwise
-+    // the values may be linearized as they're copied, but even though
-+    // the draw framebuffer has a linear internal format, the values in
-+    // it should be sRGB, not linear!
-+    try gl.disable(gl.c.GL_FRAMEBUFFER_SRGB);
-+    defer gl.enable(gl.c.GL_FRAMEBUFFER_SRGB) catch |err| {
-+        log.err("Error re-enabling GL_FRAMEBUFFER_SRGB, err={}", .{err});
-+    };
-+
-+    const read_bind = try self.framebuffer.bind(.read);
-+    defer read_bind.unbind();
-+
-+    const draw_bind = try self.export_framebuffer.bind(.draw);
-+    defer draw_bind.unbind();
-+
-+    const w: c_int = @intCast(self.width);
-+    const h: c_int = @intCast(self.height);
-+    try gl.blitFramebuffer(
-+        0,
-+        0,
-+        w,
-+        h,
-+        0,
-+        if (flip) h else 0,
-+        w,
-+        if (flip) 0 else h,
-+        .{ .color_buffer_bit = true },
-+        .nearest,
-+    );
-+}
-+
+ /// Copy the rendered frame into `export_framebuffer`, flipped vertically.
+ ///
+ /// OpenGL stores the bottom row first, but consumers of the frame expect
+@@ -223,6 +343,61 @@ fn blitToExport(self: *const Self) !void {
+     );
+ }
+ 
 +/// ghostdrop: draw the render texture into the (plain RGBA8) export texture
 +/// flipped vertically with R/B swapped, so its bytes are top-down ARGB8888,
 +/// then wait for the GPU: consumers in other processes (X server,
@@ -902,7 +849,7 @@ index 70bf6b3..f6a0a2d 100644
  /// Read the current contents of the framebuffer into CPU memory.
  ///
  /// This is used by the CPU readback presentation fallback. The
-@@ -228,12 +411,15 @@ pub fn readPixelsAlloc(self: *const Self, alloc: std.mem.Allocator) ![]u8 {
+@@ -243,12 +418,15 @@ pub fn readPixelsAlloc(self: *const Self, alloc: std.mem.Allocator) ![]u8 {
      const pixels = try alloc.alloc(u8, self.width * self.height * 4);
      errdefer alloc.free(pixels);
  
@@ -921,7 +868,7 @@ index 70bf6b3..f6a0a2d 100644
      );
 diff --git a/src/renderer/opengl/gbm.zig b/src/renderer/opengl/gbm.zig
 new file mode 100644
-index 0000000..c722171
+index 000000000..c7221711d
 --- /dev/null
 +++ b/src/renderer/opengl/gbm.zig
 @@ -0,0 +1,122 @@

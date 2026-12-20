@@ -365,7 +365,7 @@ final class GhosttyConfig {
             let n = ghostty_config_diagnostics_count(cfg)
             for i in 0..<n {
                 let d = ghostty_config_get_diagnostic(cfg, i)
-                if let m = d.message { diagnostics.append("ghostty: " + String(cString: m)) }
+                diagnostics.append("ghostty: " + String(cString: d.message))
             }
             return (GhosttyConfig(raw: cfg), diagnostics)
         }
@@ -695,9 +695,9 @@ final class GhosttyApp {
         }
     }
 
-    private static func cbAction(_ appPtr: ghostty_app_t?, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
+    private static func cbAction(_ appPtr: ghostty_app_t, target: ghostty_target_s, action: ghostty_action_s) -> Bool {
         GhosttyFFI.withCallback {
-            guard let appPtr, let ud = ghostty_app_userdata(appPtr) else { return false }
+            guard let ud = ghostty_app_userdata(appPtr) else { return false }
             let app = Unmanaged<GhosttyApp>.fromOpaque(ud).takeUnretainedValue()
             let sid: SurfaceID? = {
                 guard target.tag == GHOSTTY_TARGET_SURFACE,
@@ -751,7 +751,7 @@ final class GhosttyApp {
             case GHOSTTY_ACTION_COPY_TITLE_TO_CLIPBOARD:
                 ev = .copyTitle(sid)
             case GHOSTTY_ACTION_START_SEARCH:
-                let needle = action.action.start_search.needle.map { String(cString: $0) } ?? ""
+                let needle = String(cString: action.action.start_search.needle)
                 ev = .startSearch(sid, needle)
             case GHOSTTY_ACTION_END_SEARCH:
                 ev = .endSearch(sid)
@@ -761,9 +761,9 @@ final class GhosttyApp {
                 ev = .searchSelected(sid, Int(action.action.search_selected.selected))
             case GHOSTTY_ACTION_SET_TITLE, GHOSTTY_ACTION_SET_TAB_TITLE:
                 let p = action.tag == GHOSTTY_ACTION_SET_TITLE ? action.action.set_title.title : action.action.set_tab_title.title
-                ev = .setTitle(sid, p.map { String(cString: $0) } ?? "")
+                ev = .setTitle(sid, String(cString: p))
             case GHOSTTY_ACTION_PWD:
-                ev = .pwd(sid, action.action.pwd.pwd.map { String(cString: $0) })
+                ev = .pwd(sid, String(cString: action.action.pwd.pwd))
             case GHOSTTY_ACTION_MOUSE_SHAPE:
                 guard let shape = Self.mouseShape(action.action.mouse_shape) else { return true }
                 ev = .mouseShape(sid, shape)
@@ -771,7 +771,7 @@ final class GhosttyApp {
                 ev = .mouseVisibility(action.action.mouse_visibility == GHOSTTY_MOUSE_VISIBLE)
             case GHOSTTY_ACTION_MOUSE_OVER_LINK:
                 let v = action.action.mouse_over_link
-                let url: String? = (v.len > 0 && v.url != nil)
+                let url: String? = v.len > 0
                     ? String(decoding: UnsafeRawBufferPointer(start: v.url, count: v.len), as: UTF8.self) : nil
                 ev = .mouseOverLink(sid, url)
             case GHOSTTY_ACTION_CELL_SIZE:
@@ -781,8 +781,7 @@ final class GhosttyApp {
                 ev = .ringBell(sid)
             case GHOSTTY_ACTION_OPEN_URL:
                 let v = action.action.open_url
-                guard let p = v.url else { return false }
-                let s = String(decoding: UnsafeRawBufferPointer(start: p, count: Int(v.len)), as: UTF8.self)
+                let s = String(decoding: UnsafeRawBufferPointer(start: v.url, count: Int(v.len)), as: UTF8.self)
                 let kind: OpenURLKind
                 switch v.kind {
                 case GHOSTTY_ACTION_OPEN_URL_KIND_TEXT: kind = .text
@@ -793,8 +792,8 @@ final class GhosttyApp {
                 ev = .openURL(sid, s, kind)
             case GHOSTTY_ACTION_DESKTOP_NOTIFICATION:
                 let n = action.action.desktop_notification
-                let title = n.title.map { String(cString: $0) } ?? ""
-                let body = n.body.map { String(cString: $0) } ?? ""
+                let title = String(cString: n.title)
+                let body = String(cString: n.body)
                 ev = .desktopNotification(title: title, body: body)
             case GHOSTTY_ACTION_COLOR_CHANGE:
                 let c = action.action.color_change
@@ -840,8 +839,8 @@ final class GhosttyApp {
     private static func cbReadClipboard(
         _ ud: UnsafeMutableRawPointer?,
         location: ghostty_clipboard_e,
-        state: UnsafeMutableRawPointer?,
-        mimes: UnsafePointer<UnsafePointer<CChar>?>?,
+        state: UnsafeMutableRawPointer,
+        mimes: UnsafePointer<UnsafePointer<CChar>>,
         mimesLen: Int,
         list: Bool
     ) -> ghostty_clipboard_read_result_e {
@@ -851,11 +850,9 @@ final class GhosttyApp {
                 return GHOSTTY_CLIPBOARD_READ_UNSUPPORTED
             }
             var mimeList: [String] = []
-            if let mimes {
-                mimeList.reserveCapacity(mimesLen)
-                for i in 0..<mimesLen {
-                    if let p = mimes[i] { mimeList.append(String(cString: p)) }
-                }
+            mimeList.reserveCapacity(mimesLen)
+            for i in 0..<mimesLen {
+                mimeList.append(String(cString: mimes[i]))
             }
             let tok = ClipboardRequestToken(state)
             app.enqueue(.clipboardRead(sid, loc, tok, mimes: mimeList, list: list), clipboardState: (sid, tok))
@@ -865,31 +862,26 @@ final class GhosttyApp {
 
     private static func cbConfirmReadClipboard(
         _ ud: UnsafeMutableRawPointer?,
-        confirm: UnsafePointer<ghostty_clipboard_confirm_s>?,
-        state: UnsafeMutableRawPointer?,
+        confirm: UnsafePointer<ghostty_clipboard_confirm_s>,
+        state: UnsafeMutableRawPointer,
         request: ghostty_clipboard_request_e
     ) {
         GhosttyFFI.withCallback {
             guard let (sid, app) = app(forSurfaceUserdata: ud) else { return }
             let tok = ClipboardRequestToken(state)
-            guard let confirm else {
-                app.enqueue(.clipboardConfirmNil(sid, tok), clipboardState: (sid, tok))
-                return
-            }
             let c = confirm.pointee
             var reps: [ClipboardContent] = []
             if let contents = c.contents {
                 for i in 0..<c.contents_len {
                     let item = contents[i]
-                    guard let mime = item.mime else { continue }
-                    let data = (item.len > 0 && item.data != nil) ? Data(bytes: item.data, count: item.len) : Data()
-                    reps.append(ClipboardContent(mime: String(cString: mime), data: data))
+                    let data = item.len > 0 ? Data(bytes: item.data, count: item.len) : Data()
+                    reps.append(ClipboardContent(mime: String(cString: item.mime), data: data))
                 }
             }
             var avail: [String] = []
             if let a = c.available {
                 for i in 0..<c.available_len {
-                    if let p = a[i] { avail.append(String(cString: p)) }
+                    avail.append(String(cString: a[i]))
                 }
             }
             let kind: ClipboardRequestKind
@@ -912,19 +904,18 @@ final class GhosttyApp {
     private static func cbWriteClipboard(
         _ ud: UnsafeMutableRawPointer?,
         location: ghostty_clipboard_e,
-        content: UnsafePointer<ghostty_clipboard_content_s>?,
+        content: UnsafePointer<ghostty_clipboard_content_s>,
         len: Int,
         confirm: Bool
     ) {
         GhosttyFFI.withCallback {
             guard let (sid, app) = app(forSurfaceUserdata: ud),
                   let loc = clipboardLocation(location),
-                  let content, len > 0 else { return }
+                  len > 0 else { return }
             var items: [ClipboardContent] = []
             for i in 0..<len {
                 let c = content[i]
-                guard let mime = c.mime, let data = c.data else { continue }
-                items.append(ClipboardContent(mime: String(cString: mime), data: Data(bytes: data, count: c.len)))
+                items.append(ClipboardContent(mime: String(cString: c.mime), data: Data(bytes: c.data, count: c.len)))
             }
             guard !items.isEmpty else { return }
             app.enqueue(.clipboardWrite(sid, loc, contents: items, confirm: confirm))
@@ -982,7 +973,9 @@ final class GhosttySurface {
         if let app {
             // Deny pending requests before freeing so libghostty releases their state.
             for token in app.takePendingClipboardStates(for: id) {
-                GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, token.pointer) }
+                if let ptr = token.pointer {
+                    GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, ptr) }
+                }
             }
         }
         self.raw = nil
@@ -1002,7 +995,9 @@ final class GhosttySurface {
                 DispatchQueue.main.async {
                     if let app {
                         for token in app.takePendingClipboardStates(for: id) {
-                            GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, token.pointer) }
+                            if let ptr = token.pointer {
+                                GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, ptr) }
+                            }
                         }
                     }
                     GhosttyApp.unregisterSurfaceApp(id)
@@ -1244,7 +1239,7 @@ final class GhosttySurface {
         confirmed: Bool = false,
         remember: Bool = false
     ) {
-        guard let raw, let app, app.consumeClipboardState(token, for: id) else { return }
+        guard let raw, let app, let ptr = token.pointer, app.consumeClipboardState(token, for: id) else { return }
         var strings: [UnsafeMutablePointer<CChar>] = []
         var buffers: [UnsafeMutableRawPointer] = []
         defer {
@@ -1262,7 +1257,7 @@ final class GhosttySurface {
             }
             cContents.append(.init(mime: mime, data: buf.assumingMemoryBound(to: CChar.self), len: c.data.count))
         }
-        var cAvail: [UnsafePointer<CChar>?] = []
+        var cAvail: [UnsafePointer<CChar>] = []
         for m in available {
             guard let p = strdup(m) else { continue }
             strings.append(p)
@@ -1276,15 +1271,15 @@ final class GhosttySurface {
                         available: ab.baseAddress, available_len: ab.count,
                         confirmed: confirmed, remember: remember
                     )
-                    ghostty_surface_complete_clipboard_request(raw, &complete, token.pointer)
+                    ghostty_surface_complete_clipboard_request(raw, &complete, ptr)
                 }
             }
         }
     }
 
     func denyClipboard(token: ClipboardRequestToken) {
-        guard let raw, let app, app.consumeClipboardState(token, for: id) else { return }
-        GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, token.pointer) }
+        guard let raw, let app, let ptr = token.pointer, app.consumeClipboardState(token, for: id) else { return }
+        GhosttyFFI.withFFI { ghostty_surface_deny_clipboard_request(raw, ptr) }
     }
 
     // MARK: C enum conversions

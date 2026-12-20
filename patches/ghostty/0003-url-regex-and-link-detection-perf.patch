@@ -1,8 +1,8 @@
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 369bb2399..3367c732d 100644
+index 2f43102d8..7ac3d1112 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -4489,6 +4489,17 @@ fn linkAtPin(
+@@ -4550,6 +4550,17 @@ fn linkAtPin(
  ) !?Link {
      if (self.config.links.len == 0) return null;
  
@@ -21,18 +21,9 @@ index 369bb2399..3367c732d 100644
      const line = screen.selectLine(.{
          .pin = mouse_pin,
 diff --git a/src/config/url.zig b/src/config/url.zig
-index 463ea9bfc..3d8244d71 100644
+index c680ef8f9..7550b675c 100644
 --- a/src/config/url.zig
 +++ b/src/config/url.zig
-@@ -29,7 +29,7 @@ const url_schemes =
- ;
- 
- const ipv6_url_pattern =
--    \\(?:\[[:0-9a-fA-F]+(?:[:0-9a-fA-F]*)+\](?::[0-9]+)?)
-+    \\(?:\[[:0-9a-fA-F]+\](?::[0-9]+)?)
- ;
- 
- const scheme_url_chars =
 @@ -40,8 +40,8 @@ const path_chars =
      \\[\w\-.~:\/?#@!$&*+;=%]
  ;
@@ -44,7 +35,7 @@ index 463ea9bfc..3d8244d71 100644
  ;
  
  const no_trailing_punctuation =
-@@ -71,11 +71,12 @@ const any_path_space_segments =
+@@ -78,11 +78,12 @@ const any_path_space_segments =
  // Branch 1: URLs with explicit schemes (http, mailto, ftp, etc.).
  const scheme_url_branch =
      "(?:" ++ url_schemes ++ ")" ++
@@ -59,7 +50,7 @@ index 463ea9bfc..3d8244d71 100644
  ;
  
  // Branch 2: Absolute paths and dot-relative paths (/, ./, ../).
-@@ -96,11 +97,16 @@ const rooted_or_relative_path_branch =
+@@ -103,11 +104,16 @@ const rooted_or_relative_path_branch =
      ")";
  
  // Branch 3: Bare relative paths such as src/config/url.zig.
@@ -74,15 +65,14 @@ index 463ea9bfc..3d8244d71 100644
  
  const bare_relative_path_branch =
 +    bare_relative_path_boundary ++
-     dotted_path_lookahead ++
+     bare_dotted_path_lookahead ++
      bare_relative_path_prefix ++
      path_chars ++ "+" ++
-@@ -506,6 +512,9 @@ test "url regex" {
-         // double-slash comments are not paths
-         "// foo bar",
-         "//foo",
-+        // pathological backtracking / unclosed bracket cases
-+        "http://[aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+@@ -576,6 +582,8 @@ test "url regex" {
+         "see foo/bar.",
+         // unclosed IPv6 bracket is not a URL
+         "http://[aaaaaaaaaaaaaaaaaaaaaaaaaaaa",
++        // pathological backtracking with trailing punctuation
 +        "https://........................................",
      };
      for (no_match_cases) |input| {

@@ -1,8 +1,8 @@
 diff --git a/src/termio/Exec.zig b/src/termio/Exec.zig
-index df57e0f..61d2d51 100644
+index c1950b03e..474bead8d 100644
 --- a/src/termio/Exec.zig
 +++ b/src/termio/Exec.zig
-@@ -2019,7 +2019,10 @@ fn execCommand(
+@@ -2027,7 +2027,10 @@ fn execCommand(
                  try args.append(alloc, "-c");
              }
  
